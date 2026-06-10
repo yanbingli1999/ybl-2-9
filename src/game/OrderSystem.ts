@@ -1,4 +1,4 @@
-import { Order, MapData, Position } from './types';
+import { Order, MapData, Position, FestivalEvent, FestivalHotZone } from './types';
 import {
   MIN_ORDER_REWARD,
   MAX_ORDER_REWARD,
@@ -6,14 +6,19 @@ import {
   MAX_ORDER_DISTANCE,
   LOCATION_NAMES,
   GRID_SIZE,
+  FESTIVAL_ORDER_CHANCE,
+  FESTIVAL_ORDER_BONUS_MIN,
+  FESTIVAL_ORDER_BONUS_MAX,
 } from './constants';
 import { getNearestRoadPosition } from './mapData';
+import { isInHotZone } from './FestivalSystem';
 
 export function generateOrder(
   map: MapData,
   playerPos: Position,
   gameTime: number,
-  existingOrders: Order[]
+  existingOrders: Order[],
+  festival: FestivalEvent | null = null
 ): Order | null {
   const availablePickupPoints = map.chargingStations.concat(map.repairShops);
   
@@ -27,8 +32,26 @@ export function generateOrder(
   const availableNames = LOCATION_NAMES.filter((n) => !usedNames.has(n));
   if (availableNames.length < 2) return null;
 
-  const getRandomRoadPosition = (): Position & { name: string } => {
-    const roads = map.roads.filter((r) => r.type === 'intersection');
+  const hotZones = festival?.hotZones || [];
+  const isFestivalActive = festival?.isActive || false;
+  const isFestivalOrder = isFestivalActive && Math.random() < FESTIVAL_ORDER_CHANCE;
+
+  const getRandomRoadPosition = (preferHotZone: boolean = false): Position & { name: string } => {
+    let roads = map.roads.filter((r) => r.type === 'intersection');
+    
+    if (preferHotZone && hotZones.length > 0) {
+      const hotZoneRoads = roads.filter((road) => {
+        const roadCenter = {
+          x: road.x + GRID_SIZE / 2,
+          y: road.y + GRID_SIZE / 2,
+        };
+        return isInHotZone(roadCenter, hotZones) !== null;
+      });
+      if (hotZoneRoads.length > 0) {
+        roads = hotZoneRoads;
+      }
+    }
+    
     const road = roads[Math.floor(Math.random() * roads.length)];
     const name = availableNames[Math.floor(Math.random() * availableNames.length)];
     return {
@@ -38,16 +61,41 @@ export function generateOrder(
     };
   };
 
-  const pickupLocation = getRandomRoadPosition();
-  let deliveryLocation = getRandomRoadPosition();
+  const pickupLocation = getRandomRoadPosition(isFestivalOrder);
+  let deliveryLocation = getRandomRoadPosition(isFestivalOrder);
+
+  let attempts = 0;
+  while (deliveryLocation.name === pickupLocation.name && attempts < 10) {
+    deliveryLocation = getRandomRoadPosition(isFestivalOrder);
+    attempts++;
+  }
 
   const distance = Math.floor(
     Math.hypot(deliveryLocation.x - pickupLocation.x, deliveryLocation.y - pickupLocation.y) / GRID_SIZE
   );
 
   const clampedDistance = Math.max(MIN_ORDER_DISTANCE, Math.min(MAX_ORDER_DISTANCE, distance));
-  const baseReward = Math.floor(MIN_ORDER_REWARD + (clampedDistance / MAX_ORDER_DISTANCE) * (MAX_ORDER_REWARD - MIN_ORDER_REWARD));
-  const reward = baseReward + Math.floor(Math.random() * 20 - 10);
+  let baseReward = Math.floor(MIN_ORDER_REWARD + (clampedDistance / MAX_ORDER_DISTANCE) * (MAX_ORDER_REWARD - MIN_ORDER_REWARD));
+  
+  let festivalBonus = 0;
+  let latePenaltyMultiplier = 1;
+
+  if (isFestivalOrder && hotZones.length > 0) {
+    const pickupZone = isInHotZone(pickupLocation, hotZones);
+    const deliveryZone = isInHotZone(deliveryLocation, hotZones);
+    const activeZone = pickupZone || deliveryZone;
+    
+    if (activeZone) {
+      festivalBonus = Math.floor(
+        FESTIVAL_ORDER_BONUS_MIN +
+        Math.random() * (FESTIVAL_ORDER_BONUS_MAX - FESTIVAL_ORDER_BONUS_MIN)
+      );
+      baseReward = Math.floor(baseReward * activeZone.rewardMultiplier);
+      latePenaltyMultiplier = activeZone.latePenaltyMultiplier;
+    }
+  }
+
+  const reward = baseReward + Math.floor(Math.random() * 20 - 10) + festivalBonus;
 
   const estimatedTime = clampedDistance * 1.5;
   const deadline = estimatedTime + 30;
@@ -64,6 +112,10 @@ export function generateOrder(
     customerUrgency,
     distance: clampedDistance,
     createdAt: gameTime,
+    isFestivalOrder,
+    festivalBonus,
+    congestionPenalty: 0,
+    wentThroughCongestion: false,
   };
 }
 

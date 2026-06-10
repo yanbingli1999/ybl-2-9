@@ -2,7 +2,8 @@ import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '../store/gameStore';
 import { WEATHER_NAMES, WEATHER_COLORS } from '../game/constants';
 import { calculateTotalRating, formatMoney } from '../game/EconomySystem';
-import { Zap, Heart, Wrench, DollarSign, Cloud, Clock, Star } from 'lucide-react';
+import { Zap, Heart, Wrench, DollarSign, Cloud, Clock, Star, PartyPopper, Timer } from 'lucide-react';
+import { getFestivalRemainingTime, formatFestivalTime } from '../game/FestivalSystem';
 
 export default function StatusPanel() {
   const player = useGameStore((state) => state.player);
@@ -13,6 +14,7 @@ export default function StatusPanel() {
   const isCharging = useGameStore((state) => state.isCharging);
   const isRepairing = useGameStore((state) => state.isRepairing);
   const isResting = useGameStore((state) => state.isResting);
+  const festival = useGameStore((state) => state.festival);
 
   const avgRating = calculateTotalRating(incomeRecords);
   const formatTime = (seconds: number) => {
@@ -43,6 +45,33 @@ export default function StatusPanel() {
         <DollarSign size={18} className="text-game-streetLight" />
         <span className="font-retro text-2xl text-game-streetLight">{formatMoney(player.money)}</span>
       </div>
+
+      {festival && festival.isActive && (
+        <div className="bg-game-danger/15 border border-game-danger/50 rounded-lg p-3 space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1">
+              <PartyPopper size={14} className="text-game-danger animate-bounce" />
+              <span className="font-pixel text-xs text-game-danger">{festival.name}</span>
+            </div>
+            <div className="flex items-center gap-1">
+              <Timer size={12} className="text-game-streetLight" />
+              <span className="font-retro text-xs text-game-streetLight">
+                {formatFestivalTime(getFestivalRemainingTime(festival, gameTime))}
+              </span>
+            </div>
+          </div>
+          <div className="font-retro text-[10px] text-gray-400 leading-tight">
+            {festival.hotZones.length}个热区 · 收益最高x{Math.max(...festival.hotZones.map(z => z.rewardMultiplier)).toFixed(1)}
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {festival.hotZones.map((zone) => (
+              <span key={zone.id} className="font-retro text-[10px] bg-game-danger/20 text-game-danger px-1.5 py-0.5 rounded">
+                🔥{zone.name}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="space-y-3">
         <div className="space-y-1">

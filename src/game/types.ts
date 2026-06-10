@@ -40,6 +40,10 @@ export interface Order {
   customerUrgency: number;
   distance: number;
   createdAt: number;
+  isFestivalOrder?: boolean;
+  festivalBonus?: number;
+  congestionPenalty?: number;
+  wentThroughCongestion?: boolean;
 }
 
 export type WeatherType = 'sunny' | 'cloudy' | 'rainy' | 'heavy_rain' | 'storm';
@@ -89,16 +93,53 @@ export interface MapData {
   repairShops: LocationPoint[];
 }
 
+export interface FestivalHotZone {
+  id: string;
+  name: string;
+  centerX: number;
+  centerY: number;
+  radius: number;
+  rewardMultiplier: number;
+  congestionLevel: number;
+  latePenaltyMultiplier: number;
+}
+
+export interface RoadBlock {
+  id: string;
+  roadId: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  startTime: number;
+  endTime: number;
+}
+
+export interface FestivalEvent {
+  id: string;
+  name: string;
+  description: string;
+  startTime: number;
+  endTime: number;
+  hotZones: FestivalHotZone[];
+  roadBlocks: RoadBlock[];
+  orderSpawnBoost: number;
+  isActive: boolean;
+}
+
 export interface IncomeRecord {
   id: string;
   orderId: string;
   baseReward: number;
   latePenalty: number;
   bonus: number;
+  festivalBonus: number;
+  congestionPenalty: number;
   finalAmount: number;
   rating: number;
   completedAt: number;
   details: string;
+  isFestivalOrder: boolean;
 }
 
 export interface GameState {
@@ -117,6 +158,8 @@ export interface GameState {
   isCharging: boolean;
   isRepairing: boolean;
   isResting: boolean;
+  festival: FestivalEvent | null;
+  activeRoadBlocks: RoadBlock[];
 }
 
 export interface GameSave {
@@ -129,6 +172,8 @@ export interface GameSave {
   incomeRecords: IncomeRecord[];
   gameTime: number;
   map: MapData;
+  festival: FestivalEvent | null;
+  activeRoadBlocks: RoadBlock[];
 }
 
 export type GameAction =
@@ -150,4 +195,7 @@ export type GameAction =
   | { type: 'CLEAR_PATH' }
   | { type: 'NEW_GAME' }
   | { type: 'LOAD_GAME'; save: GameSave }
-  | { type: 'GAME_OVER' };
+  | { type: 'GAME_OVER' }
+  | { type: 'START_FESTIVAL'; festival: FestivalEvent }
+  | { type: 'END_FESTIVAL' }
+  | { type: 'UPDATE_ROAD_BLOCKS'; blocks: RoadBlock[] };

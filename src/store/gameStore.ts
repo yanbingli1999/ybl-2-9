@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { GameState, GameAction, GameSave, Order } from '../game/types';
-import { generateMapData, findPath } from '../game/mapData';
+import { generateMapData, findPath, doesPathGoThroughHotZone, getPathCongestionLevel, getSpeedModifierForPosition } from '../game/mapData';
 import { generateOrder, updateOrderDeadlines, isAtLocation, canAcceptOrder } from '../game/OrderSystem';
 import { updateWeather, createInitialWeather } from '../game/WeatherSystem';
 import {
@@ -18,7 +18,16 @@ import {
   PLAYER_START,
   MAX_AVAILABLE_ORDERS,
   ORDER_GENERATION_INTERVAL,
+  FESTIVAL_START_TIME,
+  FESTIVAL_INTERVAL,
+  CONGESTION_STAMINA_BOOST,
 } from '../game/constants';
+import {
+  createFestivalEvent,
+  updateFestivalState,
+  isPositionBlocked,
+  isInHotZone,
+} from '../game/FestivalSystem';
 
 export function createInitialState(): GameState {
   const map = generateMapData();
@@ -48,6 +57,8 @@ export function createInitialState(): GameState {
     isCharging: false,
     isRepairing: false,
     isResting: false,
+    festival: null,
+    activeRoadBlocks: [],
   };
 }
 
@@ -58,21 +69,37 @@ function gameReducer(state: GameState, action: GameAction): GameState {
         return state;
       }
 
+      const hotZones = state.festival?.hotZones || [];
+      const congestionModifier = getSpeedModifierForPosition(state.vehicle.position, hotZones);
+      const inCongestion = isInHotZone(state.vehicle.position, hotZones) !== null;
+
+      const modifiedWeather = {
+        ...state.weather,
+        speedModifier: state.weather.speedModifier * congestionModifier,
+      };
+
       const { vehicle, moved, staminaDrain } = moveVehicle(
         state.vehicle,
         action.direction,
-        state.weather,
+        modifiedWeather,
         1 / 60,
-        state.map.roads,
+        state.map.roads.filter(
+          (road) => !isPositionBlocked(road.x + road.width / 2, road.y + road.height / 2, state.activeRoadBlocks)
+        ),
         state.player.stamina
       );
 
       if (!moved) return state;
 
+      let actualStaminaDrain = staminaDrain;
+      if (inCongestion) {
+        actualStaminaDrain *= CONGESTION_STAMINA_BOOST;
+      }
+
       const newPlayer = {
         ...state.player,
         position: vehicle.position,
-        stamina: Math.max(0, state.player.stamina - staminaDrain),
+        stamina: Math.max(0, state.player.stamina - actualStaminaDrain),
       };
       let newPlannedPath = state.plannedPath;
 
@@ -83,11 +110,29 @@ function gameReducer(state: GameState, action: GameAction): GameState {
         }
       }
 
+      let newOrders = state.orders;
+      if (state.player.currentOrderId) {
+        newOrders = state.orders.map((o) => {
+          if (o.id === state.player.currentOrderId && inCongestion) {
+            const currentCongestion = o.congestionPenalty || 0;
+            const zone = isInHotZone(vehicle.position, hotZones);
+            const addCongestion = zone ? zone.congestionLevel * 0.1 : 0.05;
+            return {
+              ...o,
+              wentThroughCongestion: true,
+              congestionPenalty: Math.min(1, currentCongestion + addCongestion),
+            };
+          }
+          return o;
+        });
+      }
+
       return {
         ...state,
         player: newPlayer,
         vehicle,
         plannedPath: newPlannedPath,
+        orders: newOrders,
       };
     }
 
@@ -101,13 +146,25 @@ function gameReducer(state: GameState, action: GameAction): GameState {
         order.pickupLocation.x,
         order.pickupLocation.y,
         state.map.roads,
-        state.map.gridSize
+        state.map.gridSize,
+        state.activeRoadBlocks,
+        state.festival?.hotZones || []
       );
+
+      const wentThroughCongestion = doesPathGoThroughHotZone(path, state.festival?.hotZones || []);
+      const pathCongestion = getPathCongestionLevel(path, state.festival?.hotZones || []);
 
       return {
         ...state,
         orders: state.orders.map((o) =>
-          o.id === action.orderId ? { ...o, status: 'accepted' as const } : o
+          o.id === action.orderId
+            ? {
+                ...o,
+                status: 'accepted' as const,
+                wentThroughCongestion: o.wentThroughCongestion || wentThroughCongestion,
+                congestionPenalty: Math.max(o.congestionPenalty || 0, pathCongestion),
+              }
+            : o
         ),
         player: { ...state.player, currentOrderId: action.orderId },
         plannedPath: path,
@@ -126,13 +183,25 @@ function gameReducer(state: GameState, action: GameAction): GameState {
         order.deliveryLocation.x,
         order.deliveryLocation.y,
         state.map.roads,
-        state.map.gridSize
+        state.map.gridSize,
+        state.activeRoadBlocks,
+        state.festival?.hotZones || []
       );
+
+      const wentThroughCongestion = doesPathGoThroughHotZone(path, state.festival?.hotZones || []);
+      const pathCongestion = getPathCongestionLevel(path, state.festival?.hotZones || []);
 
       return {
         ...state,
         orders: state.orders.map((o) =>
-          o.id === action.orderId ? { ...o, status: 'pickedup' as const } : o
+          o.id === action.orderId
+            ? {
+                ...o,
+                status: 'pickedup' as const,
+                wentThroughCongestion: o.wentThroughCongestion || wentThroughCongestion,
+                congestionPenalty: Math.max(o.congestionPenalty || 0, pathCongestion),
+              }
+            : o
         ),
         plannedPath: path,
       };
@@ -144,7 +213,7 @@ function gameReducer(state: GameState, action: GameAction): GameState {
 
       if (!isAtLocation(state.player.position, order.deliveryLocation, 50)) return state;
 
-      const settlement = calculateSettlement(order, state.player.stamina);
+      const settlement = calculateSettlement(order, state.player.stamina, state.festival);
 
       return {
         ...state,
@@ -193,13 +262,16 @@ function gameReducer(state: GameState, action: GameAction): GameState {
 
     case 'GENERATE_ORDERS': {
       const availableOrders = state.orders.filter((o) => o.status === 'available');
-      if (availableOrders.length >= MAX_AVAILABLE_ORDERS) return state;
+      const boost = state.festival?.orderSpawnBoost || 1;
+      const maxOrders = Math.floor(MAX_AVAILABLE_ORDERS * boost);
+      if (availableOrders.length >= maxOrders) return state;
 
       const newOrder = generateOrder(
         state.map,
         state.player.position,
         state.gameTime,
-        state.orders
+        state.orders,
+        state.festival
       );
 
       if (!newOrder) return state;
@@ -214,6 +286,25 @@ function gameReducer(state: GameState, action: GameAction): GameState {
         ...state,
         gameTime: state.gameTime + action.deltaTime,
       };
+
+      const festivalUpdate = updateFestivalState(
+        newState.festival,
+        newState.activeRoadBlocks,
+        newState.gameTime,
+        action.deltaTime,
+        newState.map
+      );
+      newState.festival = festivalUpdate.festival;
+      newState.activeRoadBlocks = festivalUpdate.activeRoadBlocks;
+
+      if (!newState.festival && newState.gameTime >= FESTIVAL_START_TIME) {
+        const lastFestivalTime = newState.festival?.endTime || 0;
+        if (newState.gameTime - lastFestivalTime >= FESTIVAL_INTERVAL || lastFestivalTime === 0) {
+          const newFestival = createFestivalEvent(newState.map, newState.gameTime);
+          newState.festival = newFestival;
+          newState.activeRoadBlocks = newFestival.roadBlocks;
+        }
+      }
 
       newState.orders = updateOrderDeadlines(newState.orders, action.deltaTime);
       newState.weather = updateWeather(newState.weather, action.deltaTime);
@@ -307,7 +398,8 @@ function gameReducer(state: GameState, action: GameAction): GameState {
           newState.map,
           newState.player.position,
           0,
-          initialOrders
+          initialOrders,
+          null
         );
         if (order) initialOrders.push(order);
       }
@@ -325,11 +417,36 @@ function gameReducer(state: GameState, action: GameAction): GameState {
         incomeRecords: save.incomeRecords,
         gameTime: save.gameTime,
         map: save.map,
+        festival: save.festival || null,
+        activeRoadBlocks: save.activeRoadBlocks || [],
       };
     }
 
     case 'GAME_OVER': {
       return { ...state, isGameOver: true };
+    }
+
+    case 'START_FESTIVAL': {
+      return {
+        ...state,
+        festival: action.festival,
+        activeRoadBlocks: action.festival.roadBlocks,
+      };
+    }
+
+    case 'END_FESTIVAL': {
+      return {
+        ...state,
+        festival: null,
+        activeRoadBlocks: [],
+      };
+    }
+
+    case 'UPDATE_ROAD_BLOCKS': {
+      return {
+        ...state,
+        activeRoadBlocks: action.blocks,
+      };
     }
 
     default:
@@ -354,7 +471,8 @@ export const useGameStore = create<GameStore>((set, get) => {
       initialState.map,
       initialState.player.position,
       0,
-      initialOrders
+      initialOrders,
+      null
     );
     if (order) initialOrders.push(order);
   }
@@ -377,7 +495,9 @@ export const useGameStore = create<GameStore>((set, get) => {
         state.orders,
         state.incomeRecords,
         state.gameTime,
-        state.map
+        state.map,
+        state.festival,
+        state.activeRoadBlocks
       );
     },
 

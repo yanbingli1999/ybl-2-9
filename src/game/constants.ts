@@ -68,3 +68,42 @@ export const BUILDING_NAMES = [
   '居民区', '商业中心', '工厂', '仓库', '办公楼',
   '酒店', '医院', '学校', '公园', '停车场',
 ];
+
+export const FESTIVAL_START_TIME = 60;
+export const FESTIVAL_MIN_DURATION = 120;
+export const FESTIVAL_MAX_DURATION = 240;
+export const FESTIVAL_INTERVAL = 300;
+
+export const FESTIVAL_NAMES = [
+  '商圈嘉年华', '美食文化节', '灯光音乐节', '购物狂欢节',
+  '新年庆典', '夏日啤酒节', '周年庆活动', '万圣节派对',
+];
+
+export const FESTIVAL_DESCRIPTIONS = [
+  '限时活动！热区内订单报酬翻倍，但道路拥堵、封路频发！',
+  '商圈人流激增，订单暴增！但请小心超时罚款！',
+  '活动期间热区收益超高，但配送难度也随之提升！',
+];
+
+export const HOT_ZONE_REWARD_MULTIPLIER_MIN = 1.5;
+export const HOT_ZONE_REWARD_MULTIPLIER_MAX = 2.5;
+export const HOT_ZONE_CONGESTION_LEVEL_MIN = 0.4;
+export const HOT_ZONE_CONGESTION_LEVEL_MAX = 0.7;
+export const HOT_ZONE_LATE_PENALTY_MULTIPLIER = 2.0;
+
+export const ROAD_BLOCK_DURATION_MIN = 20;
+export const ROAD_BLOCK_DURATION_MAX = 45;
+export const ROAD_BLOCK_CHANCE = 0.15;
+
+export const FESTIVAL_ORDER_CHANCE = 0.7;
+export const FESTIVAL_ORDER_BONUS_MIN = 20;
+export const FESTIVAL_ORDER_BONUS_MAX = 80;
+
+export const CONGESTION_SPEED_PENALTY = 0.4;
+export const CONGESTION_STAMINA_BOOST = 1.5;
+
+export const FESTIVAL_LATE_PENALTY_RATE = 0.30;
+export const FESTIVAL_LATE_PENALTY_RATE_SEVERE = 0.50;
+
+export const HOT_ZONE_MIN_RADIUS = 80;
+export const HOT_ZONE_MAX_RADIUS = 160;

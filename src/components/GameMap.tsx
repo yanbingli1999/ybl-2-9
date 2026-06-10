@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useGameStore, selectCurrentOrder } from '../store/gameStore';
 import { GRID_SIZE } from '../game/constants';
 import { getRainParticleCount, isRaining } from '../game/WeatherSystem';
+import { getFestivalRemainingTime, formatFestivalTime, isInHotZone } from '../game/FestivalSystem';
 
 interface RainDrop {
   x: number;
@@ -25,6 +26,9 @@ export default function GameMap() {
   const orders = useGameStore(useShallow((state) => state.orders));
   const currentOrder = useGameStore(useShallow(selectCurrentOrder));
   const isPaused = useGameStore((state) => state.isPaused);
+  const festival = useGameStore((state) => state.festival);
+  const activeRoadBlocks = useGameStore(useShallow((state) => state.activeRoadBlocks));
+  const gameTime = useGameStore((state) => state.gameTime);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -50,7 +54,9 @@ export default function GameMap() {
       ctx.clearRect(0, 0, map.width, map.height);
 
       drawBackground(ctx);
+      drawHotZones(ctx);
       drawRoads(ctx);
+      drawRoadBlocks(ctx);
       drawBuildings(ctx);
       drawChargingStations(ctx);
       drawRepairShops(ctx);
@@ -58,6 +64,7 @@ export default function GameMap() {
       drawPlannedPath(ctx);
       drawVehicle(ctx);
       drawPlayer(ctx);
+      drawFestivalBanner(ctx);
 
       if (isRaining(weather.type)) {
         drawRain(ctx);
@@ -384,6 +391,170 @@ export default function GameMap() {
       ctx.arc(x, y - 2, 3, 0, Math.PI * 2);
       ctx.fillStyle = '#0a1628';
       ctx.fill();
+    };
+
+    const drawHotZones = (ctx: CanvasRenderingContext2D) => {
+      if (!festival || !festival.isActive || festival.hotZones.length === 0) return;
+
+      festival.hotZones.forEach((zone) => {
+        const pulse = Math.sin(timeRef.current * 1.5) * 0.1 + 0.9;
+        const radius = zone.radius * pulse;
+
+        const gradient = ctx.createRadialGradient(
+          zone.centerX, zone.centerY, 0,
+          zone.centerX, zone.centerY, radius
+        );
+        gradient.addColorStop(0, 'rgba(255, 107, 129, 0.35)');
+        gradient.addColorStop(0.5, 'rgba(255, 71, 87, 0.2)');
+        gradient.addColorStop(0.8, 'rgba(255, 71, 87, 0.08)');
+        gradient.addColorStop(1, 'rgba(255, 71, 87, 0)');
+
+        ctx.beginPath();
+        ctx.arc(zone.centerX, zone.centerY, radius, 0, Math.PI * 2);
+        ctx.fillStyle = gradient;
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(zone.centerX, zone.centerY, radius, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255, 107, 129, 0.6)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 6]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        for (let i = 0; i < 3; i++) {
+          const ringRadius = radius * (0.4 + i * 0.25) + Math.sin(timeRef.current * 2 + i) * 5;
+          ctx.beginPath();
+          ctx.arc(zone.centerX, zone.centerY, ringRadius, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(255, 107, 129, ${0.15 - i * 0.04})`;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+
+        ctx.fillStyle = 'rgba(255, 107, 129, 0.9)';
+        ctx.font = 'bold 12px VT323';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`🔥 ${zone.name}`, zone.centerX, zone.centerY - radius - 15);
+
+        ctx.fillStyle = 'rgba(255, 204, 77, 0.9)';
+        ctx.font = '11px VT323';
+        ctx.fillText(
+          `x${zone.rewardMultiplier.toFixed(1)}收益 拥堵${Math.round(zone.congestionLevel * 100)}%`,
+          zone.centerX,
+          zone.centerY - radius - 30
+        );
+      });
+    };
+
+    const drawRoadBlocks = (ctx: CanvasRenderingContext2D) => {
+      if (activeRoadBlocks.length === 0) return;
+
+      activeRoadBlocks.forEach((block) => {
+        const blink = Math.sin(timeRef.current * 6) > 0;
+        ctx.fillStyle = blink ? 'rgba(255, 71, 87, 0.6)' : 'rgba(255, 71, 87, 0.4)';
+        ctx.fillRect(block.x, block.y, block.width, block.height);
+
+        ctx.strokeStyle = '#ff4757';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([10, 6]);
+        ctx.strokeRect(block.x + 2, block.y + 2, block.width - 4, block.height - 4);
+        ctx.setLineDash([]);
+
+        const centerX = block.x + block.width / 2;
+        const centerY = block.y + block.height / 2;
+
+        ctx.fillStyle = '#ff4757';
+        ctx.font = 'bold 16px VT323';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        if (block.width > block.height) {
+          ctx.fillText('🚧 封路 🚧', centerX, centerY);
+        } else {
+          ctx.save();
+          ctx.translate(centerX, centerY);
+          ctx.rotate(-Math.PI / 2);
+          ctx.fillText('🚧 封路 🚧', 0, 0);
+          ctx.restore();
+        }
+      });
+    };
+
+    const drawFestivalBanner = (ctx: CanvasRenderingContext2D) => {
+      if (!festival || !festival.isActive) return;
+
+      const remainingTime = getFestivalRemainingTime(festival, gameTime);
+      const bannerWidth = 320;
+      const bannerHeight = 50;
+      const bannerX = map.width / 2 - bannerWidth / 2;
+      const bannerY = 15;
+
+      const gradient = ctx.createLinearGradient(bannerX, bannerY, bannerX, bannerY + bannerHeight);
+      gradient.addColorStop(0, 'rgba(255, 71, 87, 0.95)');
+      gradient.addColorStop(1, 'rgba(255, 107, 129, 0.9)');
+
+      ctx.fillStyle = gradient;
+      ctx.beginPath();
+      const r = 8;
+      ctx.moveTo(bannerX + r, bannerY);
+      ctx.lineTo(bannerX + bannerWidth - r, bannerY);
+      ctx.quadraticCurveTo(bannerX + bannerWidth, bannerY, bannerX + bannerWidth, bannerY + r);
+      ctx.lineTo(bannerX + bannerWidth, bannerY + bannerHeight - r);
+      ctx.quadraticCurveTo(bannerX + bannerWidth, bannerY + bannerHeight, bannerX + bannerWidth - r, bannerY + bannerHeight);
+      ctx.lineTo(bannerX + r, bannerY + bannerHeight);
+      ctx.quadraticCurveTo(bannerX, bannerY + bannerHeight, bannerX, bannerY + bannerHeight - r);
+      ctx.lineTo(bannerX, bannerY + r);
+      ctx.quadraticCurveTo(bannerX, bannerY, bannerX + r, bannerY);
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(255, 204, 77, 0.8)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffcc4d';
+      ctx.font = 'bold 14px VT323';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`🎉 ${festival.name}`, bannerX + 15, bannerY + bannerHeight / 2 - 8);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '11px VT323';
+      ctx.fillText(festival.description.substring(0, 25) + '...', bannerX + 15, bannerY + bannerHeight / 2 + 10);
+
+      ctx.fillStyle = '#ffcc4d';
+      ctx.font = 'bold 18px VT323';
+      ctx.textAlign = 'right';
+      ctx.fillText(`⏱ ${formatFestivalTime(remainingTime)}`, bannerX + bannerWidth - 15, bannerY + bannerHeight / 2);
+
+      const inZone = isInHotZone(player.position, festival.hotZones);
+      if (inZone) {
+        const zoneBannerY = bannerY + bannerHeight + 10;
+        const zoneBannerHeight = 30;
+
+        ctx.fillStyle = 'rgba(46, 213, 115, 0.9)';
+        ctx.beginPath();
+        ctx.moveTo(bannerX + r, zoneBannerY);
+        ctx.lineTo(bannerX + bannerWidth - r, zoneBannerY);
+        ctx.quadraticCurveTo(bannerX + bannerWidth, zoneBannerY, bannerX + bannerWidth, zoneBannerY + r);
+        ctx.lineTo(bannerX + bannerWidth, zoneBannerY + zoneBannerHeight - r);
+        ctx.quadraticCurveTo(bannerX + bannerWidth, zoneBannerY + zoneBannerHeight, bannerX + bannerWidth - r, zoneBannerY + zoneBannerHeight);
+        ctx.lineTo(bannerX + r, zoneBannerY + zoneBannerHeight);
+        ctx.quadraticCurveTo(bannerX, zoneBannerY + zoneBannerHeight, bannerX, zoneBannerY + zoneBannerHeight - r);
+        ctx.lineTo(bannerX, zoneBannerY + r);
+        ctx.quadraticCurveTo(bannerX, zoneBannerY, bannerX + r, zoneBannerY);
+        ctx.fill();
+
+        ctx.fillStyle = '#0a1628';
+        ctx.font = 'bold 13px VT323';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(
+          `✨ 当前在【${inZone.name}】热区内！收益x${inZone.rewardMultiplier.toFixed(1)} ✨`,
+          map.width / 2,
+          zoneBannerY + zoneBannerHeight / 2
+        );
+      }
     };
 
     const drawRain = (ctx: CanvasRenderingContext2D) => {

@@ -1,5 +1,6 @@
-import { MapData } from './types';
-import { GRID_SIZE, COLS, ROWS } from './constants';
+import { MapData, RoadBlock, FestivalHotZone, Position } from './types';
+import { GRID_SIZE, COLS, ROWS, CONGESTION_SPEED_PENALTY } from './constants';
+import { isPositionBlocked, isInHotZone } from './FestivalSystem';
 
 export function generateMapData(): MapData {
   const roads = generateRoads();
@@ -185,6 +186,156 @@ export function findPath(
   endX: number,
   endY: number,
   roads: MapData['roads'],
+  gridSize: number,
+  roadBlocks: RoadBlock[] = [],
+  hotZones: FestivalHotZone[] = []
+): Array<{ x: number; y: number }> {
+  const startCol = Math.floor(startX / gridSize);
+  const startRow = Math.floor(startY / gridSize);
+  const endCol = Math.floor(endX / gridSize);
+  const endRow = Math.floor(endY / gridSize);
+
+  const roadGrid = new Set<string>();
+  for (const road of roads) {
+    const col1 = Math.floor(road.x / gridSize);
+    const row1 = Math.floor(road.y / gridSize);
+    const col2 = Math.floor((road.x + road.width - 1) / gridSize);
+    const row2 = Math.floor((road.y + road.height - 1) / gridSize);
+
+    for (let r = row1; r <= row2; r++) {
+      for (let c = col1; c <= col2; c++) {
+        roadGrid.add(`${c},${r}`);
+      }
+    }
+  }
+
+  const blockedGrid = new Set<string>();
+  for (const block of roadBlocks) {
+    const col1 = Math.floor(block.x / gridSize);
+    const row1 = Math.floor(block.y / gridSize);
+    const col2 = Math.floor((block.x + block.width - 1) / gridSize);
+    const row2 = Math.floor((block.y + block.height - 1) / gridSize);
+
+    for (let r = row1; r <= row2; r++) {
+      for (let c = col1; c <= col2; c++) {
+        blockedGrid.add(`${c},${r}`);
+      }
+    }
+  }
+
+  if (!roadGrid.has(`${endCol},${endRow}`)) {
+    return [];
+  }
+
+  interface Node {
+    col: number;
+    row: number;
+    g: number;
+    h: number;
+    f: number;
+    parent: Node | null;
+    congestionCost: number;
+  }
+
+  const openSet: Node[] = [];
+  const closedSet = new Set<string>();
+  const startNode: Node = {
+    col: startCol,
+    row: startRow,
+    g: 0,
+    h: Math.abs(endCol - startCol) + Math.abs(endRow - startRow),
+    f: 0,
+    parent: null,
+    congestionCost: 0,
+  };
+  startNode.f = startNode.g + startNode.h;
+  openSet.push(startNode);
+
+  const directions = [
+    { dc: 0, dr: -1 },
+    { dc: 0, dr: 1 },
+    { dc: -1, dr: 0 },
+    { dc: 1, dr: 0 },
+  ];
+
+  while (openSet.length > 0) {
+    let currentIndex = 0;
+    for (let i = 1; i < openSet.length; i++) {
+      if (openSet[i].f < openSet[currentIndex].f) {
+        currentIndex = i;
+      }
+    }
+
+    const current = openSet[currentIndex];
+
+    if (current.col === endCol && current.row === endRow) {
+      const path: Array<{ x: number; y: number }> = [];
+      let node: Node | null = current;
+      while (node) {
+        path.unshift({
+          x: node.col * gridSize + gridSize / 2,
+          y: node.row * gridSize + gridSize / 2,
+        });
+        node = node.parent;
+      }
+      return path;
+    }
+
+    openSet.splice(currentIndex, 1);
+    closedSet.add(`${current.col},${current.row}`);
+
+    for (const dir of directions) {
+      const newCol = current.col + dir.dc;
+      const newRow = current.row + dir.dr;
+      const key = `${newCol},${newRow}`;
+
+      if (!roadGrid.has(key) || closedSet.has(key) || blockedGrid.has(key)) {
+        continue;
+      }
+
+      const posX = newCol * gridSize + gridSize / 2;
+      const posY = newRow * gridSize + gridSize / 2;
+      const hotZone = isInHotZone({ x: posX, y: posY }, hotZones);
+      let moveCost = 1;
+      let congestionCost = 0;
+
+      if (hotZone) {
+        moveCost = 1 + hotZone.congestionLevel * 2;
+        congestionCost = hotZone.congestionLevel;
+      }
+
+      const g = current.g + moveCost;
+      const existing = openSet.find((n) => n.col === newCol && n.row === newRow);
+
+      if (!existing) {
+        const h = Math.abs(endCol - newCol) + Math.abs(endRow - newRow);
+        openSet.push({
+          col: newCol,
+          row: newRow,
+          g,
+          h,
+          f: g + h,
+          parent: current,
+          congestionCost: current.congestionCost + congestionCost,
+        });
+      } else if (g < existing.g) {
+        existing.g = g;
+        existing.f = g + existing.h;
+        existing.parent = current;
+        existing.congestionCost = current.congestionCost + congestionCost;
+      }
+    }
+  }
+
+  return findPathSimple(startX, startY, endX, endY, roads, gridSize);
+}
+
+export function findPathSimple(
+  startX: number,
+  startY: number,
+  endX: number,
+  endY: number,
+  roads: MapData['roads'],
   gridSize: number
 ): Array<{ x: number; y: number }> {
   const startCol = Math.floor(startX / gridSize);
@@ -296,4 +447,44 @@ export function findPath(
   }
 
   return [];
+}
+
+export function getCongestionAtPosition(
+  position: Position,
+  hotZones: FestivalHotZone[]
+): number {
+  const zone = isInHotZone(position, hotZones);
+  return zone ? zone.congestionLevel : 0;
+}
+
+export function getSpeedModifierForPosition(
+  position: Position,
+  hotZones: FestivalHotZone[]
+): number {
+  const congestion = getCongestionAtPosition(position, hotZones);
+  return 1 - congestion * CONGESTION_SPEED_PENALTY;
+}
+
+export function doesPathGoThroughHotZone(
+  path: Array<{ x: number; y: number }>,
+  hotZones: FestivalHotZone[]
+): boolean {
+  for (const point of path) {
+    if (isInHotZone(point, hotZones)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function getPathCongestionLevel(
+  path: Array<{ x: number; y: number }>,
+  hotZones: FestivalHotZone[]
+): number {
+  if (path.length === 0) return 0;
+  let totalCongestion = 0;
+  for (const point of path) {
+    totalCongestion += getCongestionAtPosition(point, hotZones);
+  }
+  return totalCongestion / path.length;
 }

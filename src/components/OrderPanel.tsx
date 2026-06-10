@@ -2,7 +2,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useGameStore, selectCurrentOrder, selectAvailableOrders } from '../store/gameStore';
 import { getOrderStatusText, getUrgencyText } from '../game/OrderSystem';
 import { formatMoney } from '../game/EconomySystem';
-import { Package, MapPin, Clock, AlertTriangle, Check } from 'lucide-react';
+import { Package, MapPin, Clock, AlertTriangle, Check, PartyPopper, Flame } from 'lucide-react';
 
 export default function OrderPanel() {
   const dispatch = useGameStore((state) => state.dispatch);
@@ -34,9 +34,17 @@ export default function OrderPanel() {
       <h3 className="font-pixel text-sm text-game-neon glow-text">订单中心</h3>
 
       {currentOrder && (
-        <div className="bg-game-neon/10 border-2 border-game-neon rounded p-3 space-y-2">
+        <div className={`${currentOrder.isFestivalOrder ? 'bg-game-danger/15 border-2 border-game-danger' : 'bg-game-neon/10 border-2 border-game-neon'} rounded p-3 space-y-2`}>
           <div className="flex items-center justify-between">
-            <span className="font-pixel text-xs text-game-neon">当前订单</span>
+            <div className="flex items-center gap-2">
+              <span className="font-pixel text-xs text-game-neon">当前订单</span>
+              {currentOrder.isFestivalOrder && (
+                <span className="font-pixel text-xs text-game-danger flex items-center gap-1 bg-game-danger/20 px-2 py-0.5 rounded animate-pulse">
+                  <PartyPopper size={12} />
+                  活动单
+                </span>
+              )}
+            </div>
             <span className={`font-retro text-xs px-2 py-0.5 rounded ${
               currentOrder.status === 'accepted' ? 'bg-blue-500/30 text-blue-400' :
               'bg-orange-500/30 text-orange-400'
@@ -71,6 +79,12 @@ export default function OrderPanel() {
               </div>
               <div className="text-right">
                 <div className="font-retro text-lg text-game-streetLight">{formatMoney(currentOrder.reward)}</div>
+                {currentOrder.isFestivalOrder && currentOrder.festivalBonus && currentOrder.festivalBonus > 0 && (
+                  <div className="font-retro text-xs text-game-danger flex items-center justify-end gap-1">
+                    <Flame size={10} />
+                    活动加成 +{formatMoney(currentOrder.festivalBonus)}
+                  </div>
+                )}
                 <div className="font-retro text-xs text-gray-500">距离: {currentOrder.distance}格</div>
               </div>
             </div>
@@ -108,14 +122,30 @@ export default function OrderPanel() {
           availableOrders.map((order) => (
             <div
               key={order.id}
-              className="bg-game-night/50 border border-gray-700 rounded p-3 hover:border-game-neon/50 transition-all space-y-2"
+              className={`${order.isFestivalOrder ? 'bg-game-danger/10 border-game-danger/50 hover:border-game-danger' : 'bg-game-night/50 border-gray-700 hover:border-game-neon/50'} border rounded p-3 transition-all space-y-2`}
             >
               <div className="flex justify-between items-start">
                 <div>
-                  <div className="font-retro text-xs text-gray-400">
-                    {order.pickupLocation.name} → {order.deliveryLocation.name}
+                  <div className="flex items-center gap-2">
+                    <div className="font-retro text-xs text-gray-400">
+                      {order.pickupLocation.name} → {order.deliveryLocation.name}
+                    </div>
+                    {order.isFestivalOrder && (
+                      <span className="font-pixel text-[10px] text-game-danger flex items-center gap-0.5 bg-game-danger/20 px-1.5 py-0.5 rounded">
+                        <PartyPopper size={10} />
+                        活动
+                      </span>
+                    )}
                   </div>
-                  <div className="font-retro text-lg text-game-streetLight">{formatMoney(order.reward)}</div>
+                  <div className="flex items-baseline gap-2">
+                    <div className="font-retro text-lg text-game-streetLight">{formatMoney(order.reward)}</div>
+                    {order.isFestivalOrder && order.festivalBonus && order.festivalBonus > 0 && (
+                      <div className="font-retro text-xs text-game-danger flex items-center gap-0.5">
+                        <Flame size={9} />
+                        +{formatMoney(order.festivalBonus)}
+                      </div>
+                    )}
+                  </div>
                 </div>
                 <span className={`font-retro text-xs ${getDeadlineColor(order.deadline, order.maxDeadline)}`}>
                   ⏱ {formatDeadline(order.deadline)}
@@ -128,11 +158,14 @@ export default function OrderPanel() {
                   <span className={order.customerUrgency >= 4 ? 'text-game-danger' : ''}>
                     紧急度: {'⭐'.repeat(order.customerUrgency)}
                   </span>
+                  {order.isFestivalOrder && (
+                    <span className="text-game-danger">⚠罚款加倍</span>
+                  )}
                 </div>
                 <button
                   onClick={() => handleAcceptOrder(order.id)}
                   disabled={!!player.currentOrderId}
-                  className={`pixel-btn pixel-btn-success text-xs ${
+                  className={`pixel-btn ${order.isFestivalOrder ? 'pixel-btn-danger' : 'pixel-btn-success'} text-xs ${
                     player.currentOrderId ? 'opacity-50 cursor-not-allowed' : ''
                   }`}
                 >
