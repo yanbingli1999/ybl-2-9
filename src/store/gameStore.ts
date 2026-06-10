@@ -59,6 +59,7 @@ export function createInitialState(): GameState {
     isResting: false,
     festival: null,
     activeRoadBlocks: [],
+    lastFestivalEndTime: 0,
   };
 }
 
@@ -297,9 +298,12 @@ function gameReducer(state: GameState, action: GameAction): GameState {
       newState.festival = festivalUpdate.festival;
       newState.activeRoadBlocks = festivalUpdate.activeRoadBlocks;
 
+      if (festivalUpdate.endedFestival) {
+        newState.lastFestivalEndTime = festivalUpdate.endedFestival.endTime;
+      }
+
       if (!newState.festival && newState.gameTime >= FESTIVAL_START_TIME) {
-        const lastFestivalTime = newState.festival?.endTime || 0;
-        if (newState.gameTime - lastFestivalTime >= FESTIVAL_INTERVAL || lastFestivalTime === 0) {
+        if (newState.gameTime - newState.lastFestivalEndTime >= FESTIVAL_INTERVAL || newState.lastFestivalEndTime === 0) {
           const newFestival = createFestivalEvent(newState.map, newState.gameTime);
           newState.festival = newFestival;
           newState.activeRoadBlocks = newFestival.roadBlocks;
@@ -419,6 +423,7 @@ function gameReducer(state: GameState, action: GameAction): GameState {
         map: save.map,
         festival: save.festival || null,
         activeRoadBlocks: save.activeRoadBlocks || [],
+        lastFestivalEndTime: save.lastFestivalEndTime || 0,
       };
     }
 
@@ -439,6 +444,7 @@ function gameReducer(state: GameState, action: GameAction): GameState {
         ...state,
         festival: null,
         activeRoadBlocks: [],
+        lastFestivalEndTime: state.gameTime,
       };
     }
 
@@ -497,7 +503,8 @@ export const useGameStore = create<GameStore>((set, get) => {
         state.gameTime,
         state.map,
         state.festival,
-        state.activeRoadBlocks
+        state.activeRoadBlocks,
+        state.lastFestivalEndTime
       );
     },
 

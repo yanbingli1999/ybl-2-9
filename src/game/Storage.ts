@@ -10,7 +10,8 @@ export function saveGame(
   gameTime: number,
   map: MapData,
   festival: FestivalEvent | null = null,
-  activeRoadBlocks: RoadBlock[] = []
+  activeRoadBlocks: RoadBlock[] = [],
+  lastFestivalEndTime: number = 0
 ): boolean {
   try {
     const save: GameSave = {
@@ -25,6 +26,7 @@ export function saveGame(
       map,
       festival,
       activeRoadBlocks,
+      lastFestivalEndTime,
     };
 
     const json = JSON.stringify(save, null, 2);

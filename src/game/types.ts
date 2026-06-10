@@ -160,6 +160,7 @@ export interface GameState {
   isResting: boolean;
   festival: FestivalEvent | null;
   activeRoadBlocks: RoadBlock[];
+  lastFestivalEndTime: number;
 }
 
 export interface GameSave {
@@ -174,6 +175,7 @@ export interface GameSave {
   map: MapData;
   festival: FestivalEvent | null;
   activeRoadBlocks: RoadBlock[];
+  lastFestivalEndTime: number;
 }
 
 export type GameAction =

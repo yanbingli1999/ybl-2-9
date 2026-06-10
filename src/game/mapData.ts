@@ -327,7 +327,7 @@ export function findPath(
     }
   }
 
-  return findPathSimple(startX, startY, endX, endY, roads, gridSize);
+  return findPathSimple(startX, startY, endX, endY, roads, gridSize, roadBlocks);
 }
 
 export function findPathSimple(
@@ -336,7 +336,8 @@ export function findPathSimple(
   endX: number,
   endY: number,
   roads: MapData['roads'],
-  gridSize: number
+  gridSize: number,
+  roadBlocks: RoadBlock[] = []
 ): Array<{ x: number; y: number }> {
   const startCol = Math.floor(startX / gridSize);
   const startRow = Math.floor(startY / gridSize);
@@ -353,6 +354,20 @@ export function findPathSimple(
     for (let r = row1; r <= row2; r++) {
       for (let c = col1; c <= col2; c++) {
         roadGrid.add(`${c},${r}`);
+      }
+    }
+  }
+
+  const blockedGrid = new Set<string>();
+  for (const block of roadBlocks) {
+    const col1 = Math.floor(block.x / gridSize);
+    const row1 = Math.floor(block.y / gridSize);
+    const col2 = Math.floor((block.x + block.width - 1) / gridSize);
+    const row2 = Math.floor((block.y + block.height - 1) / gridSize);
+
+    for (let r = row1; r <= row2; r++) {
+      for (let c = col1; c <= col2; c++) {
+        blockedGrid.add(`${c},${r}`);
       }
     }
   }
@@ -421,7 +436,7 @@ export function findPathSimple(
       const newRow = current.row + dir.dr;
       const key = `${newCol},${newRow}`;
 
-      if (!roadGrid.has(key) || closedSet.has(key)) {
+      if (!roadGrid.has(key) || closedSet.has(key) || blockedGrid.has(key)) {
         continue;
       }
 
